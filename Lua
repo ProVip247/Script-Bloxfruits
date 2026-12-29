@@ -1,1 +1,169 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
+local SEA2_ID = 4442272183
+local FORCE_SEA2 = false -- Đổi thành true nếu muốn ép chạy Sea 2 ngay
+
+-- Danh sách 2 script (tỷ lệ 50/50)
+local URLS = {
+	"https://api.elysium-on.top/files/v4/loaders/619984d4316e97c2a4715414ef22a4e45c.lua",
+	"https://api.elysium-on.top/files/v4/loaders/619984d4316e97c2a4715414ef22a4e45c.lua",
+}
+
+math.randomseed(os.time() + math.floor(os.clock() * 1000))
+local SELECTED_URL = URLS[math.random(1, #URLS)]
+
+local function isInSea2()
+	if FORCE_SEA2 or game.PlaceId == SEA2_ID then
+		return true
+	end
+	local npcs = Workspace:FindFirstChild("NPCs")
+	if npcs and (npcs:FindFirstChild("Bartilo") or npcs:FindFirstChild("Manager")) then
+		return true
+	end
+	return false
+end
+
+local function getParentGui()
+	local ok, core = pcall(function() return game:GetService("CoreGui") end)
+	if ok and core then
+		return core
+	end
+	return Players.LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function destroyGuiByName(name)
+	local parentGui = getParentGui()
+	local old = parentGui:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
+end
+
+destroyGuiByName("TeleSea2Visual")
+destroyGuiByName("Sea2LoadingTopGui")
+
+local parentGui = getParentGui()
+local gui = Instance.new("ScreenGui")
+gui.Name = "TeleSea2Visual"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999999
+gui.Parent = parentGui
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 300, 0, 130)
+frame.Position = UDim2.new(0.5, -150, 0.5, -65)
+frame.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+frame.BorderSizePixel = 0
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(0, 215, 255)
+stroke.Thickness = 1.5
+stroke.Parent = frame
+
+local function makeLabel(text, y, size, color, bold)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -16, 0, size + 6)
+	lbl.Position = UDim2.new(0, 8, 0, y)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = text
+	lbl.TextColor3 = color
+	lbl.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
+	lbl.TextSize = size
+	lbl.Parent = frame
+	return lbl
+end
+
+local titleLbl = makeLabel("Wait Script Tele sea 2", 12, 18, Color3.new(1, 1, 1), true)
+local subLbl = makeLabel("Script only use in sea 2 !", 40, 14, Color3.fromRGB(255, 205, 70), false)
+local countLbl = makeLabel("1", 72, 26, Color3.fromRGB(0, 215, 255), true)
+
+-- Tải trước mã nguồn song song trong lúc đang đếm 1 -> 2 -> 3
+local cachedCode = nil
+local downloadDone = false
+local inSea2Now = isInSea2()
+
+if inSea2Now then
+	task.spawn(function()
+		local ok, res = pcall(function()
+			return game:HttpGet(SELECTED_URL)
+		end)
+		if ok and res and #res > 0 then
+			cachedCode = res
+		end
+		downloadDone = true
+	end)
+end
+
+task.spawn(function()
+	-- Đếm nhanh 1 -> 2 -> 3
+	for i = 1, 3 do
+		countLbl.Text = tostring(i)
+		task.wait(0.35)
+	end
+
+	-- Nếu đang ở Sea 2: GIỮ LẠI BẢNG, đổi sang trạng thái Loading cho đến khi script chạy xong mới tắt
+	if inSea2Now or isInSea2() then
+		titleLbl.Text = "Loading Script..."
+		subLbl.Text = "Vui lòng chờ script khởi chạy"
+		countLbl.Text = "..."
+		countLbl.TextColor3 = Color3.fromRGB(100, 255, 140)
+
+		-- Chờ tải xong nếu mạng quá chậm (thường đã tải xong trong lúc đếm)
+		local waited = 0
+		while not downloadDone and waited < 10 do
+			task.wait(0.1)
+			waited = waited + 0.1
+		end
+
+		-- Nếu tải trước chưa được thì tải lại lần nữa
+		if not cachedCode then
+			local okGet, res = pcall(function()
+				return game:HttpGet(SELECTED_URL)
+			end)
+			if okGet and res and #res > 0 then
+				cachedCode = res
+			end
+		end
+
+		if cachedCode then
+			local fn, compErr = loadstring(cachedCode)
+			if fn then
+				local okRun, runErr = pcall(fn)
+				if not okRun then
+					warn("Lỗi chạy script:", runErr)
+				end
+			else
+				warn("Lỗi biên dịch:", compErr)
+			end
+		else
+			warn("Không tải được script từ:", SELECTED_URL)
+		end
+
+		-- CHỈ TẮT BẢNG SAU KHI SCRIPT ĐÃ CHẠY XONG
+		if gui and gui.Parent then
+			gui:Destroy()
+		end
+		return
+	end
+
+	-- Nếu đang ở Sea 3 (hoặc Sea khác): tele về Sea 2 như cũ
+	countLbl.Text = "Teleporting..."
+	countLbl.TextColor3 = Color3.fromRGB(100, 255, 140)
+	task.wait(0.2)
+
+	if gui and gui.Parent then
+		gui:Destroy()
+	end
+
+	local qtp = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+	if qtp then
+		qtp('repeat task.wait() until game:IsLoaded() task.wait(2) loadstring(game:HttpGet("' .. SELECTED_URL .. '"))()')
+	end
+
+	ReplicatedStorage.Remotes.CommF_:InvokeServer("TravelDressrosa")
+end)
